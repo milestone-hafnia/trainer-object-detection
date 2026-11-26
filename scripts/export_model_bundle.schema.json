@@ -1,0 +1,30 @@
+{
+    "name": "scripts/export_model_bundle.py",
+    "cmd": "python scripts/export_model_bundle.py",
+    "json_schema": {
+        "description": "Export an RF-DETR model archive as a model bundle (``hafnia-inference-model``).\n\nWrites the torch bundle (the trained weights plus the parameters that rebuild the RF-DETR\nmodule) and, unless ``export_onnx`` is disabled, its ONNX conversion to the experiment model\nfolder, so both are collected as model artifacts on the Hafnia platform. The ONNX bundle is\nself-contained and is the one package-openvino converts to OpenVINO and benchmarks.\n\n``scripts/train.py`` writes the same bundles for the checkpoint it benchmarks; this script\nexports a bundle of an archive on its own, e.g. of a checkpoint selected on the platform.\n\nSegmentation models are skipped with a log message: model bundles support detection only.",
+        "properties": {
+            "model_path": {
+                "default": "./pretrained_models/RFDETRNano.zip",
+                "description": "Path to the model archive (.zip) to export. Note: this is ignored when a checkpoint is available (e.g. a checkpoint selected for the experiment on the Hafnia platform) - the checkpoint is exported instead of this model.",
+                "title": "Model Path",
+                "type": "string"
+            },
+            "export_onnx": {
+                "default": true,
+                "description": "Also convert the torch bundle to an ONNX bundle, the format that package-openvino reads",
+                "title": "Export Onnx",
+                "type": "boolean"
+            }
+        },
+        "title": "mainArgs",
+        "type": "object",
+        "positional_args": []
+    },
+    "case_conversion": "kebab",
+    "parameter_prefix": "--",
+    "nested_parameter_handling": "dot",
+    "assignment_separator": "space",
+    "bool_handling": "flag-negation",
+    "order": 100
+}

@@ -405,6 +405,109 @@ def test_COCO2FourClass_mapping_projects_predictions_to_four_class_ontology():
     assert {b["class_idx"] for b in predicted} <= {0, 1, 2, 3}
 
 
+PATH_PRETRAINED_NANO = Path(__file__).parent.parent / "pretrained_models" / "RFDETRNano.zip"
+
+
+def _parity_image(path_image: Path) -> Path:
+    """A deterministic image with enough structure that the model produces detections to compare."""
+    import numpy as np
+    from PIL import Image
+
+    rng = np.random.default_rng(0)
+    image = rng.integers(0, 60, size=(480, 640, 3), dtype=np.uint8)
+    image[120:360, 80:260] = 200  # A bright rectangle
+    image[200:300, 380:560] = 120  # A second, dimmer one
+    Image.fromarray(image).save(path_image)
+    return path_image
+
+
+def _as_comparable(predictions, n_top: int = 10):
+    """The top detections as plain tuples, ordered by score, for comparison across models."""
+    ordered = sorted(predictions, key=lambda b: -b.confidence)[:n_top]
+    return [(b.class_idx, b.confidence, b.top_left_x, b.top_left_y, b.width, b.height) for b in ordered]
+
+
+# The bundle reimplements RF-DETR's preprocessing with the library's own components, so the two
+# differ by interpolation noise rather than matching bit for bit. Measured on RFDETRNano: the
+# geometry agrees to 7e-4 (sub-pixel) and the scores to 5.6e-3. The tolerances are a few times that,
+# which still fails on real drift (a wrong resize mode, normalization or class order moves boxes and
+# scores by far more).
+TOLERANCE_GEOMETRY = 2e-3
+TOLERANCE_CONFIDENCE = 1e-2
+
+
+def _assert_same_detections(expected, actual, label: str):
+    assert len(expected) == len(actual), f"{label}: got {len(actual)} detections, expected {len(expected)}."
+    for i, (want, got) in enumerate(zip(expected, actual, strict=True)):
+        assert want[0] == got[0], f"{label}: detection {i} has class {got[0]}, expected {want[0]}."
+        fields = ["confidence", "top_left_x", "top_left_y", "width", "height"]
+        for j, name in enumerate(fields, start=1):
+            tolerance = TOLERANCE_CONFIDENCE if name == "confidence" else TOLERANCE_GEOMETRY
+            assert got[j] == pytest.approx(want[j], abs=tolerance), (
+                f"{label}: detection {i} {name} is {got[j]}, expected {want[j]} (tolerance {tolerance})."
+            )
+
+
+@pytest.mark.slow
+def test_model_bundle_matches_the_wrapped_model(tmp_path):
+    """The exported bundle gives the same detections as the trainer's own model.
+
+    This is the parity guard of the export: the bundle rebuilds the RF-DETR module from the stored
+    weights and reimplements RF-DETR's preprocessing and postprocessing as graph components, so a
+    drift in either (resize, normalization, top-k, box conversion) shows up as different boxes.
+    The ONNX bundle is compared too, so a broken conversion is caught in the trainer rather than in
+    package-openvino.
+    """
+    from hafnia_inference_model import GraphInferenceModel
+
+    from trainer_object_detection.model_bundle import export_model_bundle
+    from trainer_object_detection.wrapped_model import InferenceConfig, InitModelConfig, WrappedModel
+
+    if not PATH_PRETRAINED_NANO.exists():
+        pytest.skip(f"'{PATH_PRETRAINED_NANO}' is not available (git lfs).")
+
+    path_image = _parity_image(tmp_path / "parity.png")
+    model_config = InitModelConfig.load_model(PATH_PRETRAINED_NANO, use_weights=True)
+    threshold = InferenceConfig().threshold
+
+    # The trainer's own model, without 'optimize_for_inference' so it is the plain traced model
+    wrapped_model = WrappedModel.load_model(PATH_PRETRAINED_NANO, inference_config=InferenceConfig())
+    expected = _as_comparable(wrapped_model.predict(path_image))
+    assert expected, "The wrapped model produced no detections, so there is nothing to compare."
+
+    bundles = export_model_bundle(
+        model_name=model_config.name,
+        task=model_config.task,
+        path_weights=model_config.model_weight_path,
+        path_output_dir=tmp_path / "bundles",
+        bundle_name="parity",
+    )
+    assert set(bundles) == {"torch", "onnx"}
+
+    for kind, path_bundle in bundles.items():
+        model = GraphInferenceModel.from_path(path_bundle, params={"score_threshold": threshold})
+        _assert_same_detections(expected, _as_comparable(model.predict(path_image)), f"{kind} bundle")
+
+
+def test_model_bundle_is_skipped_for_segmentation(tmp_path):
+    """Segmentation tasks are skipped, not failed: the bundle function supports detection only."""
+    from hafnia.dataset.hafnia_dataset_types import TaskInfo
+    from hafnia.dataset.primitives import Bitmask
+
+    from trainer_object_detection.model_bundle import export_model_bundle
+
+    task = TaskInfo(name="segmentation", primitive=Bitmask, class_names=["Vehicle"])
+    bundles = export_model_bundle(
+        model_name="RFDETRSegNano",
+        task=task,
+        path_weights=tmp_path / "does_not_exist.pth",  # Never read: the skip happens first
+        path_output_dir=tmp_path / "bundles",
+    )
+
+    assert bundles == {}
+    assert not (tmp_path / "bundles").exists(), "Nothing should be written for a skipped task."
+
+
 def _script_main(script_name: str):
     """Import the ``main`` function from a script module by name."""
     import importlib
@@ -413,7 +516,7 @@ def _script_main(script_name: str):
     return module.main
 
 
-@pytest.mark.parametrize("script_name", ["train", "benchmark", "export_onnx", "export_openvino"])
+@pytest.mark.parametrize("script_name", ["train", "benchmark", "export_onnx", "export_openvino", "export_model_bundle"])
 def test_command_builder_schema(script_name: str):
     """Test that the launch schema is up-to-date for each script."""
     main = _script_main(script_name)

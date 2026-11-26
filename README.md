@@ -114,15 +114,51 @@ This trainer package is designed to work in a local environment with VS Code. To
 ### Scripts
 The [`scripts/`](scripts/) folder contains the entry points for training and a few related utilities. `train.py` is the primary script; the others are optional helpers for evaluating, inspecting, and serving models. Use `--help` on any script to see available command-line options.
 
-- **[`train.py`](scripts/train.py)** - Main training script. Trains an RF-DETR model on a Hafnia dataset. Defaults to `RFDETRNano` with pretrained weights and supports overriding model and other training parameters. This is the script invoked by the default training command `python scripts/train.py`.
+- **[`train.py`](scripts/train.py)** - Main training script. Trains an RF-DETR model on a Hafnia dataset. Defaults to `RFDETRNano` with pretrained weights and supports overriding model and other training parameters. This is the script invoked by the default training command `python scripts/train.py`. After training it also writes a **model bundle** of the benchmarked checkpoint to the experiment model folder (see [Model bundles](#model-bundles)); disable with `--no-export-bundle`.
 - **[`benchmark.py`](scripts/benchmark.py)** - Runs a trained or pretrained model on a dataset split. When the split has ground-truth annotations, detection metrics are computed and logged; when it does not, the metric step is skipped and the script acts as a pure inference pass. Supports class-mapping options on both the model and dataset side (useful when a pretrained model, e.g. COCO-trained, is evaluated against a dataset with a different label space) and an `--output-path` flag to additionally write the predictions back as a Hafnia dataset for downstream analysis or visualization.
 - **[`visualize.py`](scripts/visualize.py)** - Runs prediction on a small subset of a dataset split and saves rendered images with bounding-box overlays to disk. Handy for quick visual sanity-checks of a model. Intended for local use only.
 - **[`export_onnx.py`](scripts/export_onnx.py)** - Exports a model archive to ONNX using RF-DETR's built-in exporter. Loads the model (or a user-selected checkpoint, like `train.py` and `benchmark.py`) and writes an `inference_model.onnx` (or `backbone_model.onnx` with `--backbone-only`) to the experiment model folder by default. Exposes the main RF-DETR export options: `--opset-version`, `--batch-size`, `--dynamic-batch`, `--resolution`, and `--backbone-only`.
 - **[`export_openvino.py`](scripts/export_openvino.py)** - Exports a model archive to OpenVINO IR using RF-DETR's built-in exporter. Loads the model (or a user-selected checkpoint, like `train.py` and `benchmark.py`) and writes `inference_model.xml` + `inference_model.bin` (or `backbone_model.xml` + `backbone_model.bin` with `--backbone-only`) to the experiment model folder by default. Exposes the main export options: `--batch-size`, `--dynamic-batch`, `--resolution`, and `--backbone-only`, with optional post-training INT8 quantization via `--quantize`.
+- **[`export_model_bundle.py`](scripts/export_model_bundle.py)** - Exports a model archive as a **model bundle** (see [Model bundles](#model-bundles)). Loads the model (or a user-selected checkpoint, like `train.py` and `benchmark.py`) and writes the torch bundle plus its ONNX conversion to the experiment model folder. `train.py` already writes these for the checkpoint it benchmarks; this script exports a bundle of an archive on its own. Use `--no-export-onnx` for the torch bundle only.
 - **[`create_pretrained_model.py`](scripts/create_pretrained_model.py)** - Maintenance utility that downloads RF-DETR pretrained weights and writes them, together with a serialized model config, into a single compressed `pretrained_models/<ModelName>.zip` archive. Run this once to populate the local pretrained model cache used by the other scripts.
 - **[`*.schema.json`](scripts/*.schema.json)** - What are all the JSON Schema files for? Well nothing YET! The schema files are auto generated with the `auto_save_command_builder_schema` function and describe the available parameters for each script. In a future version of the platform, these files 
 will help users build and validate script commands like this  `python scripts/train.py --model RFDETRNano --epochs 5` through the portal.
 
+
+## Model bundles
+
+A **model bundle** ([`hafnia-inference-model`](https://github.com/milestone-hafnia/hafnia-inference-model)) is a zip
+holding the model files and a `model_info.json` that describes the model as a graph of components (preprocessing,
+network, postprocessing). It is the artifact that crosses from this trainer to the tools that convert and benchmark
+models, which then need to know nothing about RF-DETR or about this trainer's own archive format.
+
+`train.py` writes two bundles of the checkpoint it benchmarks into the experiment **model folder**, next to the
+trainer archives:
+
+| File | What it is |
+|---|---|
+| `<checkpoint>_bundle.zip` | The **torch** bundle: the trained weights plus the parameters that rebuild the RF-DETR module. The full-precision source, re-exportable later at another opset or resolution. Loading it needs `rfdetr` installed. |
+| `<checkpoint>_bundle_onnx.zip` | The **ONNX** bundle, converted from the torch one. Self-contained - it loads with only an inference engine - so this is the one that crosses to package-openvino for OpenVINO conversion and benchmarking. |
+
+Both load through one interface, whatever the format:
+
+```python
+from hafnia_inference_model import GraphInferenceModel
+
+model = GraphInferenceModel.from_path("checkpoint_best_ema_bundle_onnx.zip")
+predictions = model.predict("image.jpg")  # Hafnia 'Bbox' primitives
+```
+
+Notes:
+
+- **Detection only.** Segmentation models (`RFDETRSegNano`) are skipped with a log message, since the bundle
+  exporter has no segmentation support.
+- **Non-fatal.** A failing export is logged and the training run continues: the checkpoints, archives and metrics
+  of a finished run are never lost to an export problem.
+- **Parity** against the trainer's own model is covered by `test_model_bundle_matches_the_wrapped_model` in
+  [`tests/test_trainer.py`](tests/test_trainer.py).
+- The older [`export_onnx.py`](scripts/export_onnx.py) and [`export_openvino.py`](scripts/export_openvino.py) write
+  bare `.onnx` / OpenVINO IR files rather than bundles, and are kept as they are for now.
 
 ## Launch Experiment Directly from Command Line
 The manual flow of packaging the trainer and uploading it through the Hafnia Web-portal becomes tedious when
