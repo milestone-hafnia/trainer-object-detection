@@ -14,10 +14,16 @@ Two bundles are written per export:
   it loads with only an inference engine, so it is the one that crosses to package-openvino and the
   one a serving path would use.
 
+The bundles are written to the experiment **checkpoints** folder, because the platform offers the
+checkpoints of an experiment as the checkpoint of the next one and not its model folder: a bundle
+in the model folder can be downloaded but not selected by a package-openvino experiment. They are
+copied to the model folder as well, so they are also collected as model artifacts.
+
 Only detection models are supported (``create_rfdetr_detection_bundle`` has no segmentation head
 support), so segmentation tasks are skipped with a log message rather than failing the export.
 """
 
+import shutil
 from pathlib import Path
 from typing import Dict, Optional, Union
 
@@ -38,6 +44,7 @@ def export_model_bundle(
     task: TaskInfo,
     path_weights: Union[str, Path],
     path_output_dir: Union[str, Path],
+    path_copy_dir: Optional[Union[str, Path]] = None,
     bundle_name: Optional[str] = None,
     export_onnx: bool = True,
     overwrite: bool = True,
@@ -50,7 +57,11 @@ def export_model_bundle(
             order of the network's logit columns.
         path_weights: RF-DETR checkpoint (``.pth``) to bundle. The bundle gets a copy holding only
             the weights and plain settings, so it can be read without unpickling objects.
-        path_output_dir: Directory the bundles are written to, normally the experiment model folder.
+        path_output_dir: Directory the bundles are written to, normally the experiment checkpoints
+            folder: the platform offers an experiment's checkpoints as the checkpoint of the next
+            one, not its model folder, so a bundle is selectable only from there.
+        path_copy_dir: Directory the written bundles are copied to as well, normally the
+            experiment model folder, where they are collected as downloadable artifacts.
         bundle_name: Base name of the bundle files. Defaults to the checkpoint's file name, so a
             bundle stays traceable to the checkpoint it came from.
         export_onnx: Also convert the torch bundle to an ONNX bundle.
@@ -104,6 +115,13 @@ def export_model_bundle(
         bundle.convert(TARGET_ONNX, path_onnx_bundle, overwrite=overwrite)
         user_logger.info(f"Wrote the ONNX model bundle to '{path_onnx_bundle}'")
         bundles["onnx"] = path_onnx_bundle
+
+    if path_copy_dir is not None:
+        path_copy_dir = Path(path_copy_dir)
+        path_copy_dir.mkdir(parents=True, exist_ok=True)
+        for path_bundle in bundles.values():
+            shutil.copy2(path_bundle, path_copy_dir / path_bundle.name)
+        user_logger.info(f"Copied the model bundles to '{path_copy_dir}'")
 
     return bundles
 

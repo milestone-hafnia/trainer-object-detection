@@ -98,10 +98,15 @@ def main(
         bool,
         Parameter(
             help=(
-                "Write a model bundle (hafnia-inference-model) of the selected checkpoint to the model folder, "
-                "as a torch bundle and its ONNX conversion. Detection models only."
+                "Write a model bundle (hafnia-inference-model) of the selected checkpoint to the checkpoints "
+                "folder, as a torch bundle and its ONNX conversion, so a package-openvino experiment can "
+                "select it. Detection models only."
             )
         ),
+    ] = True,
+    bundle_to_model_folder: Annotated[
+        bool,
+        Parameter(help="Also copy the model bundles to the model folder, where they are downloadable artifacts"),
     ] = True,
 ):
     """Train an RF-DETR object detection model on a Hafnia dataset.
@@ -122,8 +127,11 @@ def main(
     ground truth is present the metric step is skipped with a warning.
 
     Unless ``export_bundle`` is disabled, a model bundle of that same checkpoint is also written to
-    the model folder, as a torch bundle and its ONNX conversion (see
-    ``trainer_object_detection.model_bundle``). The export is non-fatal and detection only.
+    the checkpoints folder, as a torch bundle and its ONNX conversion (see
+    ``trainer_object_detection.model_bundle``), and copied to the model folder unless
+    ``bundle_to_model_folder`` is disabled. The checkpoints folder is what the platform offers as the
+    checkpoint of a following experiment, so that is where a ``package-openvino`` run can select the
+    bundle from. The export is non-fatal and detection only.
     """
     inference_config = inference_config or InferenceConfig()
     # Check cuda availability
@@ -230,7 +238,8 @@ def main(
                 model_name=model_config.name,
                 task=task_info,
                 path_weights=path_bundle_checkpoint,
-                path_output_dir=model_folder_path,
+                path_output_dir=checkpoints_folder_path,
+                path_copy_dir=model_folder_path if bundle_to_model_folder else None,
             )
         else:
             user_logger.warning(

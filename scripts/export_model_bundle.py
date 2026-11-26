@@ -37,13 +37,20 @@ def main(
         bool,
         Parameter(help="Also convert the torch bundle to an ONNX bundle, the format that package-openvino reads"),
     ] = True,
+    bundle_to_model_folder: Annotated[
+        bool,
+        Parameter(help="Also copy the model bundles to the model folder, where they are downloadable artifacts"),
+    ] = True,
 ):
     """Export an RF-DETR model archive as a model bundle (``hafnia-inference-model``).
 
     Writes the torch bundle (the trained weights plus the parameters that rebuild the RF-DETR
-    module) and, unless ``export_onnx`` is disabled, its ONNX conversion to the experiment model
-    folder, so both are collected as model artifacts on the Hafnia platform. The ONNX bundle is
-    self-contained and is the one package-openvino converts to OpenVINO and benchmarks.
+    module) and, unless ``export_onnx`` is disabled, its ONNX conversion to the experiment
+    checkpoints folder, which is what the platform offers as the checkpoint of a following
+    experiment, so a ``package-openvino`` run can select the bundle there. Unless
+    ``bundle_to_model_folder`` is disabled they are copied to the model folder too, where they are
+    collected as model artifacts. The ONNX bundle is self-contained and is the one package-openvino
+    converts to OpenVINO and benchmarks.
 
     ``scripts/train.py`` writes the same bundles for the checkpoint it benchmarks; this script
     exports a bundle of an archive on its own, e.g. of a checkpoint selected on the platform.
@@ -67,6 +74,7 @@ def main(
             "model_filename": Path(model_path).name,
             "model": model_config.name,
             "export_onnx": export_onnx,
+            "bundle_to_model_folder": bundle_to_model_folder,
         }
     )
 
@@ -74,7 +82,8 @@ def main(
         model_name=model_config.name,
         task=model_config.task,
         path_weights=model_config.model_weight_path,
-        path_output_dir=logger.path_model(),
+        path_output_dir=logger.path_model_checkpoints(),
+        path_copy_dir=logger.path_model() if bundle_to_model_folder else None,
         bundle_name=Path(model_path).stem,
         export_onnx=export_onnx,
     )
