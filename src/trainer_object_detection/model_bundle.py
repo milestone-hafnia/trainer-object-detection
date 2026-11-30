@@ -1,4 +1,4 @@
-"""Model bundles (``hafnia-inference-model``) written at the end of training.
+"""Model bundles (``hafnia-model-bundle``) written at the end of training.
 
 A model bundle is a zip with the model files and a ``model_info.json`` describing the model as a
 graph of components (preprocessing, network, postprocessing). It is the artifact that crosses from

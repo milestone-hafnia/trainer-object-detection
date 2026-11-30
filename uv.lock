@@ -1278,7 +1278,7 @@ wheels = [
 [[package]]
 name = "hafnia-model-bundle"
 version = "0.1.0"
-source = { git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git#e762dcb94f0600a86c62e74fc869a5201e2552f4" }
+source = { git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git?rev=e762dcb94f0600a86c62e74fc869a5201e2552f4#e762dcb94f0600a86c62e74fc869a5201e2552f4" }
 dependencies = [
     { name = "hafnia" },
     { name = "numpy" },
@@ -4581,7 +4581,7 @@ dependencies = [
 requires-dist = [
     { name = "cyclopts", specifier = "==4.5.1" },
     { name = "hafnia", specifier = ">=0.8.8" },
-    { name = "hafnia-model-bundle", extras = ["rfdetr", "torch"], git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git" },
+    { name = "hafnia-model-bundle", extras = ["rfdetr", "torch"], git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git?rev=e762dcb94f0600a86c62e74fc869a5201e2552f4" },
     { name = "nncf", specifier = ">=3.2.0" },
     { name = "nvidia-ml-py", specifier = ">=13.595.45" },
     { name = "openvino", specifier = ">=2026.2.1" },

@@ -57,7 +57,7 @@ PyTorch Training
 │ TASK-NAME --task-name                                      Dataset task name used for training the model. Use only this if the dataset has multiple tasks                            │
 │ SAMPLES --samples                                          Number of samples to use for training. Use for testing purposes. [default: -1]                                            │
 │ STOP-EARLY --stop-early --no-stop-early                    Break script before training starts. Can be used to avoid long training times during testing. [default: False]            │
-│ ENCE-MODINFEREL-NAME --inference-model-name                Inference model name or checkpoint path. Options: ['checkpoint_best_ema', 'checkpoint_best_regular',                      │
+│ INFERENCE-MODEL-NAME --inference-model-name                Inference model name or checkpoint path. Options: ['checkpoint_best_ema', 'checkpoint_best_regular',                      │
 │                                                            'checkpoint_best_total'] [default: checkpoint_best_ema]                                                                   │
 │ INFERENCE-CONFIG.COMPILE --inference-config.compile        Inference configuration for the model [default: True]                                                                     │
 │   --inference-config.no-compile                                                                                                                                                      │

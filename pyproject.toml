@@ -3,7 +3,7 @@ name = "trainer-object-detection"
 version = "0.1.1"
 description = "Object detection trainer for the Hafnia Platform"
 readme = "README.md"
-requires-python = ">=3.11"  # hafnia-inference-model needs >=3.11 (onnxruntime dropped 3.10)
+requires-python = ">=3.11"  # hafnia-model-bundle needs >=3.11 (onnxruntime dropped 3.10)
 dependencies = [
     "cyclopts==4.5.1",
     "hafnia>=0.8.8",
@@ -17,7 +17,10 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-hafnia-model-bundle = { git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git" }
+# Not on PyPI yet (ALL-2944): installed from the public repository, pinned to a commit. Once published, drop this
+# entry and give the dependency a version.
+# Locally, use an editable checkout instead: { path = "../hafnia-model-bundle", editable = true }
+hafnia-model-bundle = { git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git", rev = "e762dcb94f0600a86c62e74fc869a5201e2552f4" }
 
 # Using hafnia:
 # - As a package with "uv add hafnia==0.4.1". 

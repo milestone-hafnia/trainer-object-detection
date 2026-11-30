@@ -42,7 +42,7 @@ def main(
         Parameter(help="Also copy the model bundles to the model folder, where they are downloadable artifacts"),
     ] = True,
 ):
-    """Export an RF-DETR model archive as a model bundle (``hafnia_model_bundle``).
+    """Export an RF-DETR model archive as a model bundle (``hafnia-model-bundle``).
 
     Writes the torch bundle (the trained weights plus the parameters that rebuild the RF-DETR
     module) and, unless ``export_onnx`` is disabled, its ONNX conversion to the experiment

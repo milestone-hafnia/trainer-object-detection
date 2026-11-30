@@ -98,7 +98,7 @@ def main(
         bool,
         Parameter(
             help=(
-                "Write a model bundle (hafnia_model_bundle) of the selected checkpoint to the checkpoints "
+                "Write a model bundle (hafnia-model-bundle) of the selected checkpoint to the checkpoints "
                 "folder, as a torch bundle and its ONNX conversion, so a package-openvino experiment can "
                 "select it. Detection models only."
             )
