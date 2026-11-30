@@ -458,7 +458,7 @@ def test_model_bundle_matches_the_wrapped_model(tmp_path):
     The ONNX bundle is compared too, so a broken conversion is caught in the trainer rather than in
     package-openvino.
     """
-    from hafnia_inference_model import GraphInferenceModel
+    from hafnia_model_bundle import GraphInferenceModel
 
     from trainer_object_detection.model_bundle import export_model_bundle
     from trainer_object_detection.wrapped_model import InferenceConfig, InitModelConfig, WrappedModel

@@ -30,8 +30,8 @@ from typing import Dict, Optional, Union
 from hafnia.dataset.hafnia_dataset_types import TaskInfo
 from hafnia.dataset.primitives import Bbox
 from hafnia.log import user_logger
-from hafnia_inference_model.core.convert import TARGET_ONNX
-from hafnia_inference_model.exporters.rfdetr_detection import create_rfdetr_detection_bundle
+from hafnia_model_bundle.core.convert import TARGET_ONNX
+from hafnia_model_bundle.exporters.rfdetr_detection import create_rfdetr_detection_bundle
 
 from trainer_object_detection.wrapped_model import InitModelConfig
 

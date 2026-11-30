@@ -57,7 +57,7 @@ PyTorch Training
 │ TASK-NAME --task-name                                      Dataset task name used for training the model. Use only this if the dataset has multiple tasks                            │
 │ SAMPLES --samples                                          Number of samples to use for training. Use for testing purposes. [default: -1]                                            │
 │ STOP-EARLY --stop-early --no-stop-early                    Break script before training starts. Can be used to avoid long training times during testing. [default: False]            │
-│ INFERENCE-MODEL-NAME --inference-model-name                Inference model name or checkpoint path. Options: ['checkpoint_best_ema', 'checkpoint_best_regular',                      │
+│ ENCE-MODINFEREL-NAME --inference-model-name                Inference model name or checkpoint path. Options: ['checkpoint_best_ema', 'checkpoint_best_regular',                      │
 │                                                            'checkpoint_best_total'] [default: checkpoint_best_ema]                                                                   │
 │ INFERENCE-CONFIG.COMPILE --inference-config.compile        Inference configuration for the model [default: True]                                                                     │
 │   --inference-config.no-compile                                                                                                                                                      │
@@ -127,7 +127,7 @@ will help users build and validate script commands like this  `python scripts/tr
 
 ## Model bundles
 
-A **model bundle** ([`hafnia-inference-model`](https://github.com/milestone-hafnia/hafnia-inference-model)) is a zip
+A **model bundle** ([`hafnia-model-bundle`](https://github.com/milestone-hafnia/hafnia-model-bundle)) is a zip
 holding the model files and a `model_info.json` that describes the model as a graph of components (preprocessing,
 network, postprocessing). It is the artifact that crosses from this trainer to the tools that convert and benchmark
 models, which then need to know nothing about RF-DETR or about this trainer's own archive format.
@@ -147,7 +147,7 @@ model folder is collected as a downloadable model artifact.
 Both load through one interface, whatever the format:
 
 ```python
-from hafnia_inference_model import GraphInferenceModel
+from hafnia_model_bundle import GraphInferenceModel
 
 model = GraphInferenceModel.from_path("checkpoint_best_ema_bundle_onnx.zip")
 predictions = model.predict("image.jpg")  # Hafnia 'Bbox' primitives
