@@ -17,7 +17,7 @@ from rfdetr import detr
 
 import trainer_object_detection.wrapped_model
 from trainer_object_detection import utils
-from trainer_object_detection.model_bundle import try_export_model_bundle
+from trainer_object_detection.model_bundle import get_model_bundle_versions, try_export_model_bundle
 from trainer_object_detection.wrapped_model import InferenceConfig, InitModelConfig, WrappedModel
 
 detr = utils.patch_to_support_experiment_tracker_with_hafnia(detr)
@@ -231,21 +231,27 @@ def main(
 
     # Model bundle of the checkpoint used for the benchmark below. Written before the benchmark so it is
     # produced for datasets without ground truth too, and non-fatally so an export cannot fail a finished run.
+    bundle_exported = False
     if export_bundle:
         path_bundle_checkpoint = path_experiment / f"{inference_model_name}.pth"
         if path_bundle_checkpoint.exists():
-            try_export_model_bundle(
+            bundles = try_export_model_bundle(
                 model_name=model_config.name,
                 task=task_info,
                 path_weights=path_bundle_checkpoint,
                 path_output_dir=checkpoints_folder_path,
                 path_copy_dir=model_folder_path if bundle_to_model_folder else None,
             )
+            bundle_exported = len(bundles) > 0
         else:
             user_logger.warning(
                 f"No checkpoint '{path_bundle_checkpoint.name}' to write a model bundle from. "
                 f"Available: {[p.name for p in final_models]}"
             )
+        # Queryable record of whether a bundle was written (the run stays green when the export fails).
+        logger.log_configuration(
+            {"bundle_exported": int(bundle_exported), **get_model_bundle_versions()},
+        )
 
     #### 'TEST' split inference/benchmarking ####
     inference_model = WrappedModel.load_model(model_path[inference_model_name], inference_config=inference_config)

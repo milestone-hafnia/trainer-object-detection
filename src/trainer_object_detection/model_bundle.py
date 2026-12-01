@@ -126,6 +126,18 @@ def export_model_bundle(
     return bundles
 
 
+def get_model_bundle_versions() -> Dict[str, str]:
+    """Versions of the library that writes the bundles and of the bundle format, for the run's configuration."""
+    from importlib.metadata import version
+
+    from hafnia_model_bundle.core.model_bundle import MODEL_INFO_FORMAT_VERSION
+
+    return {
+        "model_bundle_library_version": version("hafnia-model-bundle"),
+        "model_bundle_format_version": MODEL_INFO_FORMAT_VERSION,
+    }
+
+
 def try_export_model_bundle(*args, **kwargs) -> Dict[str, Path]:
     """``export_model_bundle`` that logs a failure instead of raising.
 

@@ -200,6 +200,29 @@ def test_get_checkpoint_if_available(tmp_path):
     assert get_checkpoint_if_available(logger) == checkpoints_dir / "checkpoint_best_ema.zip"
 
 
+def test_checkpoint_that_is_a_model_bundle_is_rejected_with_a_clear_message(tmp_path, caplog):
+    """Resuming from a model bundle (``model_info.json``, no ``model_config.json``) fails with a logged reason."""
+    import logging
+
+    from hafnia.log import user_logger
+
+    from trainer_object_detection.utils import get_checkpoint_if_available
+
+    checkpoints_dir = tmp_path / "checkpoints"
+    checkpoints_dir.mkdir()
+    with zipfile.ZipFile(checkpoints_dir / "checkpoint_best_ema_bundle.zip", "w") as archive:
+        archive.writestr("model_info.json", "{}")
+    logger = _StubLogger(checkpoints_dir)
+
+    user_logger.addHandler(caplog.handler)  # user_logger may not propagate to the root logger
+    try:
+        with caplog.at_level(logging.ERROR), pytest.raises(ValueError, match="model bundle"):
+            get_checkpoint_if_available(logger)
+    finally:
+        user_logger.removeHandler(caplog.handler)
+    assert "is a model bundle" in caplog.text
+
+
 def test_checkpoint_is_loaded(tmp_path):
     """An available checkpoint is discovered and can be loaded back into a model config."""
     from trainer_object_detection.utils import get_checkpoint_if_available
@@ -487,6 +510,58 @@ def test_model_bundle_matches_the_wrapped_model(tmp_path):
     for kind, path_bundle in bundles.items():
         model = GraphInferenceModel.from_path(path_bundle, params={"score_threshold": threshold})
         _assert_same_detections(expected, _as_comparable(model.predict(path_image)), f"{kind} bundle")
+
+
+def test_model_bundle_files_are_written_to_the_checkpoints_and_model_folders(tmp_path, monkeypatch):
+    """Fast structural guard of the export: names and locations of the files, with the bundle library stubbed.
+
+    Needs no weights and builds no model, so unlike the parity test it runs in every CI run.
+    """
+    from hafnia.dataset.hafnia_dataset_types import TaskInfo
+    from hafnia.dataset.primitives import Bbox
+
+    from trainer_object_detection import model_bundle
+
+    class _StubBundle:
+        def convert(self, target, path_bundle, overwrite):
+            Path(path_bundle).write_bytes(b"onnx")
+
+    class _StubInitModelConfig:
+        def __init__(self, **kwargs):
+            pass
+
+        def get_trainer(self):
+            return object()
+
+    def _stub_create_bundle(model, *, path_bundle, **kwargs):
+        Path(path_bundle).write_bytes(b"torch")
+        return _StubBundle()
+
+    monkeypatch.setattr(model_bundle, "InitModelConfig", _StubInitModelConfig)
+    monkeypatch.setattr(model_bundle, "create_rfdetr_detection_bundle", _stub_create_bundle)
+
+    path_weights = tmp_path / "checkpoint_best_ema.pth"
+    path_weights.write_bytes(b"weights")
+    task = TaskInfo(name="detection", primitive=Bbox, class_names=["Vehicle"])
+    checkpoints_dir, model_dir = tmp_path / "checkpoints", tmp_path / "model"
+
+    bundles = model_bundle.export_model_bundle(
+        model_name="RFDETRNano",
+        task=task,
+        path_weights=path_weights,
+        path_output_dir=checkpoints_dir,
+        path_copy_dir=model_dir,
+    )
+
+    assert set(bundles) == {"torch", "onnx"}
+    for folder in (checkpoints_dir, model_dir):
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "checkpoint_best_ema_bundle.zip",
+            "checkpoint_best_ema_bundle_onnx.zip",
+        ]
+    assert not model_bundle.try_export_model_bundle(  # a failing export is logged, not raised
+        model_name="RFDETRNano", task=task, path_weights=tmp_path / "missing.pth", path_output_dir=None
+    )
 
 
 def test_model_bundle_is_skipped_for_segmentation(tmp_path):

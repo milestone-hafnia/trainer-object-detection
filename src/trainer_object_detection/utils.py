@@ -1,4 +1,5 @@
 import types
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -99,4 +100,23 @@ def get_checkpoint_if_available(logger: HafniaLogger) -> Optional[Path]:
             f"Using '{checkpoint_files[0].name}'."
         )
 
-    return checkpoint_files[0]
+    checkpoint_file = checkpoint_files[0]
+    if is_model_bundle_zip(checkpoint_file):
+        message = (
+            f"The checkpoint '{checkpoint_file.name}' is a model bundle (hafnia-model-bundle), not a trainer "
+            "checkpoint archive, so this trainer cannot resume or fine-tune from it. Select a trainer checkpoint "
+            "(e.g. 'checkpoint_best_ema.zip'); model bundles are meant for package-openvino."
+        )
+        user_logger.error(message)
+        raise ValueError(message)
+    return checkpoint_file
+
+
+def is_model_bundle_zip(path_zip: Path) -> bool:
+    """True when the zip is a model bundle (has ``model_info.json``) and not a trainer archive."""
+    try:
+        with zipfile.ZipFile(path_zip) as archive:
+            names = {Path(name).name for name in archive.namelist()}
+    except zipfile.BadZipFile:
+        return False
+    return "model_info.json" in names and "model_config.json" not in names
