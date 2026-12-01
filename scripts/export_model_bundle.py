@@ -62,7 +62,10 @@ def main(
     # Prefer a user-selected checkpoint over the configured model when one is available.
     checkpoint_model_path = utils.get_checkpoint_if_available(logger)
     if checkpoint_model_path is not None:
-        user_logger.info(f"Using checkpoint '{checkpoint_model_path.name}' instead of '{model_path}'")
+        user_logger.warning(
+            f"Ignoring --model-path '{model_path}': using the checkpoint '{checkpoint_model_path.name}' "
+            "found in the checkpoints folder instead."
+        )
         model_path = checkpoint_model_path.as_posix()
 
     model_config = InitModelConfig.load_model(model_path, use_weights=True)
@@ -78,7 +81,7 @@ def main(
         }
     )
 
-    export_model_bundle(
+    bundles = export_model_bundle(
         model_name=model_config.name,
         task=model_config.task,
         path_weights=model_config.model_weight_path,
@@ -87,6 +90,9 @@ def main(
         bundle_name=Path(model_path).stem,
         export_onnx=export_onnx,
     )
+    if export_onnx and bundles and "onnx" not in bundles:
+        # The torch bundle was written and copied, but the user asked for the ONNX one too
+        raise RuntimeError("The ONNX model bundle could not be written (see the log above); only the torch bundle was.")
 
     return logger
 

@@ -69,11 +69,13 @@ def export_model_bundle(
 
     Returns:
         The written bundles by kind (``"torch"`` and, when converted, ``"onnx"``). Empty when the
-        task is not detection, which is not an error - see the module docstring.
+        task is not detection, which is not an error - see the module docstring. When the ONNX
+        conversion fails, the error is logged and only the torch bundle is returned (and copied):
+        check for ``"onnx"`` in the result if it is required.
 
     Raises:
-        Whatever the export or conversion raises. Callers that must not fail a training run because
-        of an export should use ``try_export_model_bundle``.
+        Whatever building the model or writing the torch bundle raises. Callers that must not fail a
+        training run because of an export should use ``try_export_model_bundle``.
     """
     path_weights = Path(path_weights)
     path_output_dir = Path(path_output_dir)
@@ -112,9 +114,14 @@ def export_model_bundle(
 
     if export_onnx:
         path_onnx_bundle = path_output_dir / f"{bundle_name}{BUNDLE_ONNX_SUFFIX}"
-        bundle.convert(TARGET_ONNX, path_onnx_bundle, overwrite=overwrite)
-        user_logger.info(f"Wrote the ONNX model bundle to '{path_onnx_bundle}'")
-        bundles["onnx"] = path_onnx_bundle
+        try:
+            bundle.convert(TARGET_ONNX, path_onnx_bundle, overwrite=overwrite)
+        except Exception as e:  # The torch bundle is already written: keep it, copy it and report it
+            path_onnx_bundle.unlink(missing_ok=True)  # No half-written ONNX bundle left behind
+            user_logger.error(f"Failed to write the ONNX model bundle: {type(e).__name__}: {e}")
+        else:
+            user_logger.info(f"Wrote the ONNX model bundle to '{path_onnx_bundle}'")
+            bundles["onnx"] = path_onnx_bundle
 
     if path_copy_dir is not None:
         path_copy_dir = Path(path_copy_dir)
@@ -136,6 +143,15 @@ def get_model_bundle_versions() -> Dict[str, str]:
         "model_bundle_library_version": version("hafnia-model-bundle"),
         "model_bundle_format_version": MODEL_INFO_FORMAT_VERSION,
     }
+
+
+def try_get_model_bundle_versions() -> Dict[str, str]:
+    """``get_model_bundle_versions`` that logs a failure instead of raising: it is only run metadata."""
+    try:
+        return get_model_bundle_versions()
+    except Exception as e:  # Run metadata must never fail the training run
+        user_logger.warning(f"Could not read the model bundle versions: {type(e).__name__}: {e}")
+        return {}
 
 
 def try_export_model_bundle(*args, **kwargs) -> Dict[str, Path]:

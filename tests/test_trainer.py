@@ -223,6 +223,21 @@ def test_checkpoint_that_is_a_model_bundle_is_rejected_with_a_clear_message(tmp_
     assert "is a model bundle" in caplog.text
 
 
+def test_default_checkpoint_is_preferred_over_model_bundles(tmp_path):
+    """Locally the checkpoints folder holds the trainer archives and the bundles: the default checkpoint is used,
+    even when a bundle sorts before it ('R' sorts before 'c')."""
+    from trainer_object_detection.utils import get_checkpoint_if_available
+
+    checkpoints_dir = tmp_path / "checkpoints"
+    checkpoints_dir.mkdir()
+    for name in ("RFDETRNano_bundle.zip", "RFDETRNano_bundle_onnx.zip"):
+        with zipfile.ZipFile(checkpoints_dir / name, "w") as archive:
+            archive.writestr("model_info.json", "{}")
+    _make_checkpoint_zip(checkpoints_dir / "checkpoint_best_ema.zip")
+
+    assert get_checkpoint_if_available(_StubLogger(checkpoints_dir)) == checkpoints_dir / "checkpoint_best_ema.zip"
+
+
 def test_checkpoint_is_loaded(tmp_path):
     """An available checkpoint is discovered and can be loaded back into a model config."""
     from trainer_object_detection.utils import get_checkpoint_if_available
@@ -389,23 +404,43 @@ def test_COCO2FourClass_mapping_projects_predictions_to_four_class_ontology():
     task_name = "objects/predictions"
     # Subset of COCO-91 sufficient to exercise both remap paths and out-of-scope drops.
     coco_names = [
-        "NotDefined_000", "person", "bicycle", "car", "motorcycle", "airplane",
-        "bus", "train", "truck", "boat", "traffic light", "fire hydrant",
+        "NotDefined_000",
+        "person",
+        "bicycle",
+        "car",
+        "motorcycle",
+        "airplane",
+        "bus",
+        "train",
+        "truck",
+        "boat",
+        "traffic light",
+        "fire hydrant",
     ]
     task = TaskInfo.from_class_names(primitive=Bbox, class_names=coco_names, name=task_name)
     info = DatasetInfo(dataset_name="COCO2FourClass_test", version="0.0.0", tasks=[task])
 
     def _bbox(class_name: str) -> Bbox:
         return Bbox(
-            height=0.1, width=0.1, top_left_x=0.1, top_left_y=0.1,
-            class_name=class_name, class_idx=coco_names.index(class_name),
-            confidence=0.9, ground_truth=False, task_name=task_name,
+            height=0.1,
+            width=0.1,
+            top_left_x=0.1,
+            top_left_y=0.1,
+            class_name=class_name,
+            class_idx=coco_names.index(class_name),
+            confidence=0.9,
+            ground_truth=False,
+            task_name=task_name,
         )
 
     in_scope = ["car", "truck", "bus", "person", "motorcycle", "bicycle"]
     out_of_scope = ["airplane", "train", "boat", "traffic light", "fire hydrant"]
     sample = Sample(
-        file_path=None, height=100, width=100, split="test", storage_format="image",
+        file_path=None,
+        height=100,
+        width=100,
+        split="test",
+        storage_format="image",
         bboxes=[_bbox(name) for name in in_scope + out_of_scope],
     )
     dataset = HafniaDataset.from_samples_list([sample], info=info)
@@ -423,7 +458,12 @@ def test_COCO2FourClass_mapping_projects_predictions_to_four_class_ontology():
     # In-scope classes remap; out-of-scope classes are dropped.
     predicted = mapped.samples.select("bboxes").row(0)[0]
     assert [b["class_name"] for b in predicted] == [
-        "Vehicle", "Vehicle", "Vehicle", "Person", "Motorcycle", "Bicycle",
+        "Vehicle",
+        "Vehicle",
+        "Vehicle",
+        "Person",
+        "Motorcycle",
+        "Bicycle",
     ]
     assert {b["class_idx"] for b in predicted} <= {0, 1, 2, 3}
 
@@ -559,9 +599,25 @@ def test_model_bundle_files_are_written_to_the_checkpoints_and_model_folders(tmp
             "checkpoint_best_ema_bundle.zip",
             "checkpoint_best_ema_bundle_onnx.zip",
         ]
-    assert not model_bundle.try_export_model_bundle(  # a failing export is logged, not raised
-        model_name="RFDETRNano", task=task, path_weights=tmp_path / "missing.pth", path_output_dir=None
+
+    # The ONNX conversion fails after the torch bundle is written: the torch bundle is kept and copied, no
+    # half-written ONNX file is left, and the result says only torch was written.
+    def _failing_convert(self, target, path_bundle, overwrite):
+        Path(path_bundle).write_bytes(b"half")
+        raise RuntimeError("onnx conversion failed")
+
+    monkeypatch.setattr(_StubBundle, "convert", _failing_convert)
+    checkpoints_dir_2, model_dir_2 = tmp_path / "checkpoints_2", tmp_path / "model_2"
+    bundles = model_bundle.export_model_bundle(
+        model_name="RFDETRNano",
+        task=task,
+        path_weights=path_weights,
+        path_output_dir=checkpoints_dir_2,
+        path_copy_dir=model_dir_2,
     )
+    assert set(bundles) == {"torch"}
+    for folder in (checkpoints_dir_2, model_dir_2):
+        assert [p.name for p in folder.iterdir()] == ["checkpoint_best_ema_bundle.zip"]
 
 
 def test_model_bundle_is_skipped_for_segmentation(tmp_path):
