@@ -1,4 +1,5 @@
 import types
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -23,7 +24,7 @@ CLASS_MAPPINGS = {
     },
     # RFDETRNano is pretrained on COCO-91 (native class names at indices 1=person, 2=bicycle,
     # 3=car, 4=motorcycle, 6=bus, 8=truck; N/A gaps are placeholder classes "NotDefined_XXX").
-    # We key by class name so the mapping is robust to the 80- vs 91-index difference. 
+    # We key by class name so the mapping is robust to the 80- vs 91-index difference.
     "COCO2FourClass": {
         "car": "Vehicle",
         "truck": "Vehicle",
@@ -73,6 +74,9 @@ def patch_to_support_experiment_tracker_with_hafnia(detr: types.ModuleType):
     return detr
 
 
+DEFAULT_CHECKPOINT_ARCHIVE = "checkpoint_best_ema.zip"  # Same checkpoint as train.py's default inference model
+
+
 def get_checkpoint_if_available(logger: HafniaLogger) -> Optional[Path]:
     """Return the path to a user-selected checkpoint archive, or ``None`` if none is available.
 
@@ -92,11 +96,37 @@ def get_checkpoint_if_available(logger: HafniaLogger) -> Optional[Path]:
         user_logger.info(msg_no_checkpoint)
         return None
 
+    # On the platform only the selected checkpoint is there. Locally the folder also holds this trainer's own
+    # outputs (several checkpoints plus model bundles), so prefer the default one over the first by name.
+    checkpoint_file = checkpoint_files[0]
+    for candidate in checkpoint_files:
+        if candidate.name == DEFAULT_CHECKPOINT_ARCHIVE:
+            checkpoint_file = candidate
+
     if len(checkpoint_files) > 1:
         checkpoint_names = [f.name for f in checkpoint_files]
         user_logger.warning(
             f"Only one checkpoint is expected, but multiple were found: {checkpoint_names}. "
-            f"Using '{checkpoint_files[0].name}'."
+            f"Using '{checkpoint_file.name}'."
         )
 
-    return checkpoint_files[0]
+    # Selected by mistake: a model bundle is meant for package-openvino, not for training.
+    if is_model_bundle_zip(checkpoint_file):
+        message = (
+            f"The checkpoint '{checkpoint_file.name}' is a model bundle (hafnia-model-bundle), not a trainer "
+            f"checkpoint archive, so this trainer cannot resume or fine-tune from it. Select a trainer checkpoint "
+            f"(e.g. '{DEFAULT_CHECKPOINT_ARCHIVE}'); model bundles are meant for package-openvino."
+        )
+        user_logger.error(message)
+        raise ValueError(message)
+    return checkpoint_file
+
+
+def is_model_bundle_zip(path_zip: Path) -> bool:
+    """True when the zip is a model bundle (has ``model_info.json``) and not a trainer archive."""
+    try:
+        with zipfile.ZipFile(path_zip) as archive:
+            names = {Path(name).name for name in archive.namelist()}
+    except zipfile.BadZipFile:
+        return False
+    return "model_info.json" in names and "model_config.json" not in names

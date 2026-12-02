@@ -1,0 +1,36 @@
+{
+    "name": "scripts/export_model_bundle.py",
+    "cmd": "python scripts/export_model_bundle.py",
+    "json_schema": {
+        "description": "Export an RF-DETR model archive as a model bundle (``hafnia-model-bundle``).\n\nWrites the torch bundle (the trained weights plus the parameters that rebuild the RF-DETR\nmodule) and, unless ``export_onnx`` is disabled, its ONNX conversion to the experiment\ncheckpoints folder, which is what the platform offers as the checkpoint of a following\nexperiment, so a ``package-openvino`` run can select the bundle there. Unless\n``bundle_to_model_folder`` is disabled they are copied to the model folder too, where they are\ncollected as model artifacts. The ONNX bundle is self-contained and is the one package-openvino\nconverts to OpenVINO and benchmarks.\n\n``scripts/train.py`` writes the same bundles for the checkpoint it benchmarks; this script\nexports a bundle of an archive on its own, e.g. of a checkpoint selected on the platform.\n\nSegmentation models are skipped with a log message: model bundles support detection only.",
+        "properties": {
+            "model_path": {
+                "default": "./pretrained_models/RFDETRNano.zip",
+                "description": "Path to the model archive (.zip) to export. Note: this is ignored when a checkpoint is available (e.g. a checkpoint selected for the experiment on the Hafnia platform) - the checkpoint is exported instead of this model.",
+                "title": "Model Path",
+                "type": "string"
+            },
+            "export_onnx": {
+                "default": true,
+                "description": "Also convert the torch bundle to an ONNX bundle, the format that package-openvino reads",
+                "title": "Export Onnx",
+                "type": "boolean"
+            },
+            "bundle_to_model_folder": {
+                "default": true,
+                "description": "Also copy the model bundles to the model folder, where they are downloadable artifacts",
+                "title": "Bundle To Model Folder",
+                "type": "boolean"
+            }
+        },
+        "title": "mainArgs",
+        "type": "object",
+        "positional_args": []
+    },
+    "case_conversion": "kebab",
+    "parameter_prefix": "--",
+    "nested_parameter_handling": "dot",
+    "assignment_separator": "space",
+    "bool_handling": "flag-negation",
+    "order": 100
+}

@@ -17,6 +17,7 @@ from rfdetr import detr
 
 import trainer_object_detection.wrapped_model
 from trainer_object_detection import utils
+from trainer_object_detection.model_bundle import try_export_model_bundle, try_get_model_bundle_versions
 from trainer_object_detection.wrapped_model import InferenceConfig, InitModelConfig, WrappedModel
 
 detr = utils.patch_to_support_experiment_tracker_with_hafnia(detr)
@@ -93,6 +94,20 @@ def main(
     inference_config: Annotated[
         Optional[InferenceConfig], Parameter(help="Inference configuration used for the post-training benchmark")
     ] = None,
+    export_bundle: Annotated[
+        bool,
+        Parameter(
+            help=(
+                "Write a model bundle (hafnia-model-bundle) of the selected checkpoint to the checkpoints "
+                "folder, as a torch bundle and its ONNX conversion, so a package-openvino experiment can "
+                "select it. Detection models only."
+            )
+        ),
+    ] = True,
+    bundle_to_model_folder: Annotated[
+        bool,
+        Parameter(help="Also copy the model bundles to the model folder, where they are downloadable artifacts"),
+    ] = True,
 ):
     """Train an RF-DETR object detection model on a Hafnia dataset.
 
@@ -110,6 +125,13 @@ def main(
     the experiment artifacts folder. When the test split has ground-truth annotations, detection
     metrics are computed via ``metric_calculations`` and logged through ``HafniaLogger``; if no
     ground truth is present the metric step is skipped with a warning.
+
+    Unless ``export_bundle`` is disabled, a model bundle of that same checkpoint is also written to
+    the checkpoints folder, as a torch bundle and its ONNX conversion (see
+    ``trainer_object_detection.model_bundle``), and copied to the model folder unless
+    ``bundle_to_model_folder`` is disabled. The checkpoints folder is what the platform offers as the
+    checkpoint of a following experiment, so that is where a ``package-openvino`` run can select the
+    bundle from. The export is non-fatal and detection only.
     """
     inference_config = inference_config or InferenceConfig()
     # Check cuda availability
@@ -206,6 +228,35 @@ def main(
     for ckpt_path in checkpoint_model_paths:
         model_config = InitModelConfig(name=model_config.name, task=task_info, model_weight_path=str(ckpt_path))
         model_config.save_model(checkpoints_folder_path / f"{ckpt_path.stem}.zip")
+
+    # Model bundle of the checkpoint used for the benchmark below. Written before the benchmark so it is
+    # produced for datasets without ground truth too, and non-fatally so an export cannot fail a finished run.
+    bundle_exported = False
+    bundles = {}
+    if export_bundle:
+        path_bundle_checkpoint = path_experiment / f"{inference_model_name}.pth"
+        if path_bundle_checkpoint.exists():
+            bundles = try_export_model_bundle(
+                model_name=model_config.name,
+                task=task_info,
+                path_weights=path_bundle_checkpoint,
+                path_output_dir=checkpoints_folder_path,
+                path_copy_dir=model_folder_path if bundle_to_model_folder else None,
+            )
+            bundle_exported = len(bundles) > 0
+        else:
+            user_logger.warning(
+                f"No checkpoint '{path_bundle_checkpoint.name}' to write a model bundle from. "
+                f"Available: {[p.name for p in final_models]}"
+            )
+        # Queryable record of whether a bundle was written (the run stays green when the export fails).
+        logger.log_configuration(
+            {
+                "bundle_exported": int(bundle_exported),
+                "bundle_onnx_exported": int("onnx" in bundles),
+                **try_get_model_bundle_versions(),
+            },
+        )
 
     #### 'TEST' split inference/benchmarking ####
     inference_model = WrappedModel.load_model(model_path[inference_model_name], inference_config=inference_config)

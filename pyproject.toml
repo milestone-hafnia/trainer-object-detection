@@ -3,16 +3,24 @@ name = "trainer-object-detection"
 version = "0.1.1"
 description = "Object detection trainer for the Hafnia Platform"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # hafnia-model-bundle needs >=3.11 (onnxruntime dropped 3.10)
 dependencies = [
     "cyclopts==4.5.1",
     "hafnia>=0.8.8",
+    # Model bundles written at the end of training
+    "hafnia-model-bundle[rfdetr,torch]",
     "nncf>=3.2.0",
     "nvidia-ml-py>=13.595.45",           # To log GPU metrics in tracker
     "openvino>=2026.2.1",
     "pytest>=9.0.1",
     "rfdetr[train,loggers,onnx]==1.8.1",
 ]
+
+[tool.uv.sources]
+# Not on PyPI yet (ALL-2944): installed from the public repository, pinned to a commit. Once published, drop this
+# entry and give the dependency a version.
+# Locally, use an editable checkout instead: { path = "../hafnia-model-bundle", editable = true }
+hafnia-model-bundle = { git = "https://github.com/milestone-hafnia/hafnia-model-bundle.git", rev = "e762dcb94f0600a86c62e74fc869a5201e2552f4" }
 
 # Using hafnia:
 # - As a package with "uv add hafnia==0.4.1". 
@@ -26,6 +34,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/trainer_object_detection", "scripts"]
 
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: tests that build and export a model (minutes). Deselect with '-m \"not slow\"'.",
+]
 
 [tool.ruff]
 extend-include = ["*.ipynb"]

@@ -25,7 +25,7 @@
                 "type": "object"
             }
         },
-        "description": "Train an RF-DETR object detection model on a Hafnia dataset.\n\nLoads the dataset (the hidden dataset when running on the Hafnia platform, otherwise the\nsmall public sample dataset is used when executing locally), initializes an RF-DETR model from\nthe compressed model archive pointed to by ``model_path`` (optionally with pretrained weights), converts the\ntrain/val splits to COCO format and runs RF-DETR training.\n\nAfter training, every ``checkpoint_*.pth`` produced by RF-DETR is repackaged as a\nstandalone compressed Hafnia model archive (weights + serialized model config bundled into a\nsingle ``.zip``) under the experiment model and checkpoints folders. The checkpoint selected\nby ``inference_model_name`` is then\nloaded as a ``WrappedModel``, optimized for inference (e.g. ``torch.compile`` when enabled\nvia ``inference_config``) and run on the held-out test split. Predictions are written to\nthe experiment artifacts folder. When the test split has ground-truth annotations, detection\nmetrics are computed via ``metric_calculations`` and logged through ``HafniaLogger``; if no\nground truth is present the metric step is skipped with a warning.",
+        "description": "Train an RF-DETR object detection model on a Hafnia dataset.\n\nLoads the dataset (the hidden dataset when running on the Hafnia platform, otherwise the\nsmall public sample dataset is used when executing locally), initializes an RF-DETR model from\nthe compressed model archive pointed to by ``model_path`` (optionally with pretrained weights), converts the\ntrain/val splits to COCO format and runs RF-DETR training.\n\nAfter training, every ``checkpoint_*.pth`` produced by RF-DETR is repackaged as a\nstandalone compressed Hafnia model archive (weights + serialized model config bundled into a\nsingle ``.zip``) under the experiment model and checkpoints folders. The checkpoint selected\nby ``inference_model_name`` is then\nloaded as a ``WrappedModel``, optimized for inference (e.g. ``torch.compile`` when enabled\nvia ``inference_config``) and run on the held-out test split. Predictions are written to\nthe experiment artifacts folder. When the test split has ground-truth annotations, detection\nmetrics are computed via ``metric_calculations`` and logged through ``HafniaLogger``; if no\nground truth is present the metric step is skipped with a warning.\n\nUnless ``export_bundle`` is disabled, a model bundle of that same checkpoint is also written to\nthe checkpoints folder, as a torch bundle and its ONNX conversion (see\n``trainer_object_detection.model_bundle``), and copied to the model folder unless\n``bundle_to_model_folder`` is disabled. The checkpoints folder is what the platform offers as the\ncheckpoint of a following experiment, so that is where a ``package-openvino`` run can select the\nbundle from. The export is non-fatal and detection only.",
         "properties": {
             "project_name": {
                 "default": "Trainer RF-DETR",
@@ -144,6 +144,18 @@
                 ],
                 "default": null,
                 "description": "Inference configuration used for the post-training benchmark"
+            },
+            "export_bundle": {
+                "default": true,
+                "description": "Write a model bundle (hafnia-model-bundle) of the selected checkpoint to the checkpoints folder, as a torch bundle and its ONNX conversion, so a package-openvino experiment can select it. Detection models only.",
+                "title": "Export Bundle",
+                "type": "boolean"
+            },
+            "bundle_to_model_folder": {
+                "default": true,
+                "description": "Also copy the model bundles to the model folder, where they are downloadable artifacts",
+                "title": "Bundle To Model Folder",
+                "type": "boolean"
             }
         },
         "title": "mainArgs",

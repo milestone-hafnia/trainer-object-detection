@@ -200,6 +200,44 @@ def test_get_checkpoint_if_available(tmp_path):
     assert get_checkpoint_if_available(logger) == checkpoints_dir / "checkpoint_best_ema.zip"
 
 
+def test_checkpoint_that_is_a_model_bundle_is_rejected_with_a_clear_message(tmp_path, caplog):
+    """Resuming from a model bundle (``model_info.json``, no ``model_config.json``) fails with a logged reason."""
+    import logging
+
+    from hafnia.log import user_logger
+
+    from trainer_object_detection.utils import get_checkpoint_if_available
+
+    checkpoints_dir = tmp_path / "checkpoints"
+    checkpoints_dir.mkdir()
+    with zipfile.ZipFile(checkpoints_dir / "checkpoint_best_ema_bundle.zip", "w") as archive:
+        archive.writestr("model_info.json", "{}")
+    logger = _StubLogger(checkpoints_dir)
+
+    user_logger.addHandler(caplog.handler)  # user_logger may not propagate to the root logger
+    try:
+        with caplog.at_level(logging.ERROR), pytest.raises(ValueError, match="model bundle"):
+            get_checkpoint_if_available(logger)
+    finally:
+        user_logger.removeHandler(caplog.handler)
+    assert "is a model bundle" in caplog.text
+
+
+def test_default_checkpoint_is_preferred_over_model_bundles(tmp_path):
+    """Locally the checkpoints folder holds the trainer archives and the bundles: the default checkpoint is used,
+    even when a bundle sorts before it ('R' sorts before 'c')."""
+    from trainer_object_detection.utils import get_checkpoint_if_available
+
+    checkpoints_dir = tmp_path / "checkpoints"
+    checkpoints_dir.mkdir()
+    for name in ("RFDETRNano_bundle.zip", "RFDETRNano_bundle_onnx.zip"):
+        with zipfile.ZipFile(checkpoints_dir / name, "w") as archive:
+            archive.writestr("model_info.json", "{}")
+    _make_checkpoint_zip(checkpoints_dir / "checkpoint_best_ema.zip")
+
+    assert get_checkpoint_if_available(_StubLogger(checkpoints_dir)) == checkpoints_dir / "checkpoint_best_ema.zip"
+
+
 def test_checkpoint_is_loaded(tmp_path):
     """An available checkpoint is discovered and can be loaded back into a model config."""
     from trainer_object_detection.utils import get_checkpoint_if_available
@@ -366,23 +404,43 @@ def test_COCO2FourClass_mapping_projects_predictions_to_four_class_ontology():
     task_name = "objects/predictions"
     # Subset of COCO-91 sufficient to exercise both remap paths and out-of-scope drops.
     coco_names = [
-        "NotDefined_000", "person", "bicycle", "car", "motorcycle", "airplane",
-        "bus", "train", "truck", "boat", "traffic light", "fire hydrant",
+        "NotDefined_000",
+        "person",
+        "bicycle",
+        "car",
+        "motorcycle",
+        "airplane",
+        "bus",
+        "train",
+        "truck",
+        "boat",
+        "traffic light",
+        "fire hydrant",
     ]
     task = TaskInfo.from_class_names(primitive=Bbox, class_names=coco_names, name=task_name)
     info = DatasetInfo(dataset_name="COCO2FourClass_test", version="0.0.0", tasks=[task])
 
     def _bbox(class_name: str) -> Bbox:
         return Bbox(
-            height=0.1, width=0.1, top_left_x=0.1, top_left_y=0.1,
-            class_name=class_name, class_idx=coco_names.index(class_name),
-            confidence=0.9, ground_truth=False, task_name=task_name,
+            height=0.1,
+            width=0.1,
+            top_left_x=0.1,
+            top_left_y=0.1,
+            class_name=class_name,
+            class_idx=coco_names.index(class_name),
+            confidence=0.9,
+            ground_truth=False,
+            task_name=task_name,
         )
 
     in_scope = ["car", "truck", "bus", "person", "motorcycle", "bicycle"]
     out_of_scope = ["airplane", "train", "boat", "traffic light", "fire hydrant"]
     sample = Sample(
-        file_path=None, height=100, width=100, split="test", storage_format="image",
+        file_path=None,
+        height=100,
+        width=100,
+        split="test",
+        storage_format="image",
         bboxes=[_bbox(name) for name in in_scope + out_of_scope],
     )
     dataset = HafniaDataset.from_samples_list([sample], info=info)
@@ -400,9 +458,185 @@ def test_COCO2FourClass_mapping_projects_predictions_to_four_class_ontology():
     # In-scope classes remap; out-of-scope classes are dropped.
     predicted = mapped.samples.select("bboxes").row(0)[0]
     assert [b["class_name"] for b in predicted] == [
-        "Vehicle", "Vehicle", "Vehicle", "Person", "Motorcycle", "Bicycle",
+        "Vehicle",
+        "Vehicle",
+        "Vehicle",
+        "Person",
+        "Motorcycle",
+        "Bicycle",
     ]
     assert {b["class_idx"] for b in predicted} <= {0, 1, 2, 3}
+
+
+PATH_PRETRAINED_NANO = Path(__file__).parent.parent / "pretrained_models" / "RFDETRNano.zip"
+
+
+def _parity_image(path_image: Path) -> Path:
+    """A deterministic image with enough structure that the model produces detections to compare."""
+    import numpy as np
+    from PIL import Image
+
+    rng = np.random.default_rng(0)
+    image = rng.integers(0, 60, size=(480, 640, 3), dtype=np.uint8)
+    image[120:360, 80:260] = 200  # A bright rectangle
+    image[200:300, 380:560] = 120  # A second, dimmer one
+    Image.fromarray(image).save(path_image)
+    return path_image
+
+
+def _as_comparable(predictions, n_top: int = 10):
+    """The top detections as plain tuples, ordered by score, for comparison across models."""
+    ordered = sorted(predictions, key=lambda b: -b.confidence)[:n_top]
+    return [(b.class_idx, b.confidence, b.top_left_x, b.top_left_y, b.width, b.height) for b in ordered]
+
+
+# The bundle reimplements RF-DETR's preprocessing with the library's own components, so the two
+# differ by interpolation noise rather than matching bit for bit. Measured on RFDETRNano: the
+# geometry agrees to 7e-4 (sub-pixel) and the scores to 5.6e-3. The tolerances are a few times that,
+# which still fails on real drift (a wrong resize mode, normalization or class order moves boxes and
+# scores by far more).
+TOLERANCE_GEOMETRY = 2e-3
+TOLERANCE_CONFIDENCE = 1e-2
+
+
+def _assert_same_detections(expected, actual, label: str):
+    assert len(expected) == len(actual), f"{label}: got {len(actual)} detections, expected {len(expected)}."
+    for i, (want, got) in enumerate(zip(expected, actual, strict=True)):
+        assert want[0] == got[0], f"{label}: detection {i} has class {got[0]}, expected {want[0]}."
+        fields = ["confidence", "top_left_x", "top_left_y", "width", "height"]
+        for j, name in enumerate(fields, start=1):
+            tolerance = TOLERANCE_CONFIDENCE if name == "confidence" else TOLERANCE_GEOMETRY
+            assert got[j] == pytest.approx(want[j], abs=tolerance), (
+                f"{label}: detection {i} {name} is {got[j]}, expected {want[j]} (tolerance {tolerance})."
+            )
+
+
+@pytest.mark.slow
+def test_model_bundle_matches_the_wrapped_model(tmp_path):
+    """The exported bundle gives the same detections as the trainer's own model.
+
+    This is the parity guard of the export: the bundle rebuilds the RF-DETR module from the stored
+    weights and reimplements RF-DETR's preprocessing and postprocessing as graph components, so a
+    drift in either (resize, normalization, top-k, box conversion) shows up as different boxes.
+    The ONNX bundle is compared too, so a broken conversion is caught in the trainer rather than in
+    package-openvino.
+    """
+    from hafnia_model_bundle import GraphInferenceModel
+
+    from trainer_object_detection.model_bundle import export_model_bundle
+    from trainer_object_detection.wrapped_model import InferenceConfig, InitModelConfig, WrappedModel
+
+    if not PATH_PRETRAINED_NANO.exists():
+        pytest.skip(f"'{PATH_PRETRAINED_NANO}' is not available (git lfs).")
+
+    path_image = _parity_image(tmp_path / "parity.png")
+    model_config = InitModelConfig.load_model(PATH_PRETRAINED_NANO, use_weights=True)
+    threshold = InferenceConfig().threshold
+
+    # The trainer's own model, without 'optimize_for_inference' so it is the plain traced model
+    wrapped_model = WrappedModel.load_model(PATH_PRETRAINED_NANO, inference_config=InferenceConfig())
+    expected = _as_comparable(wrapped_model.predict(path_image))
+    assert expected, "The wrapped model produced no detections, so there is nothing to compare."
+
+    bundles = export_model_bundle(
+        model_name=model_config.name,
+        task=model_config.task,
+        path_weights=model_config.model_weight_path,
+        path_output_dir=tmp_path / "bundles",
+        bundle_name="parity",
+    )
+    assert set(bundles) == {"torch", "onnx"}
+
+    for kind, path_bundle in bundles.items():
+        model = GraphInferenceModel.from_path(path_bundle, params={"score_threshold": threshold})
+        _assert_same_detections(expected, _as_comparable(model.predict(path_image)), f"{kind} bundle")
+
+
+def test_model_bundle_files_are_written_to_the_checkpoints_and_model_folders(tmp_path, monkeypatch):
+    """Fast structural guard of the export: names and locations of the files, with the bundle library stubbed.
+
+    Needs no weights and builds no model, so unlike the parity test it runs in every CI run.
+    """
+    from hafnia.dataset.hafnia_dataset_types import TaskInfo
+    from hafnia.dataset.primitives import Bbox
+
+    from trainer_object_detection import model_bundle
+
+    class _StubBundle:
+        def convert(self, target, path_bundle, overwrite):
+            Path(path_bundle).write_bytes(b"onnx")
+
+    class _StubInitModelConfig:
+        def __init__(self, **kwargs):
+            pass
+
+        def get_trainer(self):
+            return object()
+
+    def _stub_create_bundle(model, *, path_bundle, **kwargs):
+        Path(path_bundle).write_bytes(b"torch")
+        return _StubBundle()
+
+    monkeypatch.setattr(model_bundle, "InitModelConfig", _StubInitModelConfig)
+    monkeypatch.setattr(model_bundle, "create_rfdetr_detection_bundle", _stub_create_bundle)
+
+    path_weights = tmp_path / "checkpoint_best_ema.pth"
+    path_weights.write_bytes(b"weights")
+    task = TaskInfo(name="detection", primitive=Bbox, class_names=["Vehicle"])
+    checkpoints_dir, model_dir = tmp_path / "checkpoints", tmp_path / "model"
+
+    bundles = model_bundle.export_model_bundle(
+        model_name="RFDETRNano",
+        task=task,
+        path_weights=path_weights,
+        path_output_dir=checkpoints_dir,
+        path_copy_dir=model_dir,
+    )
+
+    assert set(bundles) == {"torch", "onnx"}
+    for folder in (checkpoints_dir, model_dir):
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "checkpoint_best_ema_bundle.zip",
+            "checkpoint_best_ema_bundle_onnx.zip",
+        ]
+
+    # The ONNX conversion fails after the torch bundle is written: the torch bundle is kept and copied, no
+    # half-written ONNX file is left, and the result says only torch was written.
+    def _failing_convert(self, target, path_bundle, overwrite):
+        Path(path_bundle).write_bytes(b"half")
+        raise RuntimeError("onnx conversion failed")
+
+    monkeypatch.setattr(_StubBundle, "convert", _failing_convert)
+    checkpoints_dir_2, model_dir_2 = tmp_path / "checkpoints_2", tmp_path / "model_2"
+    bundles = model_bundle.export_model_bundle(
+        model_name="RFDETRNano",
+        task=task,
+        path_weights=path_weights,
+        path_output_dir=checkpoints_dir_2,
+        path_copy_dir=model_dir_2,
+    )
+    assert set(bundles) == {"torch"}
+    for folder in (checkpoints_dir_2, model_dir_2):
+        assert [p.name for p in folder.iterdir()] == ["checkpoint_best_ema_bundle.zip"]
+
+
+def test_model_bundle_is_skipped_for_segmentation(tmp_path):
+    """Segmentation tasks are skipped, not failed: the bundle function supports detection only."""
+    from hafnia.dataset.hafnia_dataset_types import TaskInfo
+    from hafnia.dataset.primitives import Bitmask
+
+    from trainer_object_detection.model_bundle import export_model_bundle
+
+    task = TaskInfo(name="segmentation", primitive=Bitmask, class_names=["Vehicle"])
+    bundles = export_model_bundle(
+        model_name="RFDETRSegNano",
+        task=task,
+        path_weights=tmp_path / "does_not_exist.pth",  # Never read: the skip happens first
+        path_output_dir=tmp_path / "bundles",
+    )
+
+    assert bundles == {}
+    assert not (tmp_path / "bundles").exists(), "Nothing should be written for a skipped task."
 
 
 def _script_main(script_name: str):
@@ -413,7 +647,7 @@ def _script_main(script_name: str):
     return module.main
 
 
-@pytest.mark.parametrize("script_name", ["train", "benchmark", "export_onnx", "export_openvino"])
+@pytest.mark.parametrize("script_name", ["train", "benchmark", "export_onnx", "export_openvino", "export_model_bundle"])
 def test_command_builder_schema(script_name: str):
     """Test that the launch schema is up-to-date for each script."""
     main = _script_main(script_name)
